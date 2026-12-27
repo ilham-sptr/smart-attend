@@ -103,6 +103,20 @@ export function fetchSessionAnalytics(sessionId, { signal } = {}) {
   });
 }
 
+export function fetchSessionInsight(sessionId, { signal } = {}) {
+  return request(`/api/sessions/${encodeURIComponent(sessionId)}/insights`, {
+    timeoutMs: 8000,
+    signal,
+  });
+}
+
+export function generateSessionInsight(sessionId) {
+  return request(`/api/sessions/${encodeURIComponent(sessionId)}/insights`, {
+    method: "POST",
+    timeoutMs: 60000,
+  });
+}
+
 export function startSession() {
   return request("/api/sessions/start", { method: "POST", timeoutMs: 60000 });
 }

@@ -20,6 +20,7 @@ import { useSessionSummaries } from "@/hooks/useSessionSummaries";
 import { ActivityAnalytics } from "./activity-analytics";
 import { ActivityOverview } from "./activity-overview";
 import { DashboardHeader } from "./dashboard-header";
+import { InsightsPanel } from "./insights-panel";
 import { LiveMonitoring } from "./live-monitoring";
 import { SessionHistory } from "./session-history";
 
@@ -410,11 +411,18 @@ export function Dashboard() {
               onLoadMore={loadMoreSessions}
             />
           </div>
+          <div className="min-w-0 xl:col-span-12">
+            <InsightsPanel
+              selectedSessionId={selectedSessionId}
+              activeSessionId={activeSessionId}
+              detailRefreshKey={detailRefreshKey}
+            />
+          </div>
         </div>
       </main>
       <footer className="border-t border-border/70">
         <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-1 px-4 py-4 text-[11px] text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
-          <p>Smart Attend · Phase 3 monitoring dashboard · local prototype</p>
+          <p>Smart Attend · Phase 4 monitoring dashboard · local prototype</p>
           <p>
             Posture and movement observations from the CV pipeline — not attention, identity,
             or learning-quality data.

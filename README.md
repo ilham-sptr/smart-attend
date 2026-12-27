@@ -1,12 +1,13 @@
-# Smart Attend — Phase 1/2/3 Computer Vision PoC, Backend, and Frontend
+# Smart Attend — Phase 1/2/3/4 Computer Vision PoC, Backend, Frontend, and AI Insights
 
-This repository contains **Phase 1, Phase 2, and Phase 3**:
+This repository contains **Phase 1, Phase 2, Phase 3, and Phase 4**:
 
 - **Phase 1:** a local Python program that opens a webcam (or a video file), detects people with a pretrained YOLO Pose model, draws bounding boxes and pose skeletons, classifies posture, detects movement across frames, and smooths labels over time using OpenCV.
 - **Phase 2:** a local FastAPI backend around the same CV pipeline, with one active monitoring session, REST control/analytics endpoints, WebSocket detection updates, and SQLite session/snapshot persistence.
 - **Phase 3:** a Next.js dashboard in `frontend/` that consumes the Phase 2 backend, adds a camera preview endpoint integration, CORS support, four monitoring sections, Recharts analytics, session history, and WebSocket reconnect/dedupe handling. See [`docs/phase3-frontend.md`](docs/phase3-frontend.md) for details.
+- **Phase 4:** grounded Gemini AI insights generated only from stored aggregate metrics, with deterministic data-quality gating, validated JSON output, SQLite persistence, and a dashboard insight panel. See [`docs/phase4-insights.md`](docs/phase4-insights.md) for details.
 
-Authentication/multi-user, Gemini/AI insight, RTSP/CCTV, and deployment infrastructure are not implemented yet (`PRD.md`).
+Authentication/multi-user, RTSP/CCTV, and deployment infrastructure are not implemented yet (`PRD.md`). Live Gemini generation requires a backend API key (see Phase 4 below).
 
 ## Environment audit (measured 2026-12-27)
 
@@ -41,7 +42,7 @@ services/vision/
 │   ├── api/                       # Phase 2 FastAPI app, REST routes, WebSocket, schemas
 │   ├── analytics/                 # Phase 2 snapshot/summary aggregation
 │   ├── database/                  # Phase 2 SQLite schema and repository
-│   └── services/                  # Phase 2 monitoring lifecycle and WebSocket hub
+│   └── services/                  # Phase 2 lifecycle/WebSocket hub + Phase 4 Gemini insight service
 ├── scripts/verify_webcam_integration.py  # Phase 2 real-webcam evidence script
 ├── data/                          # local SQLite files (ignored by git)
 ├── models/yolo11n-pose.pt
@@ -53,6 +54,7 @@ services/vision/
 docs/phase2-backend.md             # Phase 2 API, schema, analytics, verification
 docs/phase2-webcam-evidence.json   # Actual Phase 2 webcam verification output
 docs/phase3-frontend.md           # Phase 3 Next.js dashboard, data flow, validation
+docs/phase4-insights.md           # Phase 4 Gemini insights, data quality, API, validation
 frontend/                         # Next.js dashboard (JavaScript, Tailwind, shadcn/ui, Recharts)
 ```
 
@@ -117,6 +119,26 @@ npm run dev
 
 The dashboard runs at `http://localhost:3000` by default and uses the backend at `http://127.0.0.1:8000` by default. Set `NEXT_PUBLIC_BACKEND_URL` in `frontend/.env.example` if the backend is on another host. See [`docs/phase3-frontend.md`](docs/phase3-frontend.md).
 
+### Phase 4 AI insights
+
+Set a Gemini API key on the backend before starting it (never in the frontend):
+
+```powershell
+$env:SMART_ATTEND_GEMINI_API_KEY = "your-gemini-api-key"
+python -m uvicorn app.api.app:app --host 127.0.0.1 --port 8000
+```
+
+Optional: `SMART_ATTEND_GEMINI_MODEL` (default `gemini-2.5-flash`) and `SMART_ATTEND_GEMINI_TIMEOUT_SECONDS` (default `30`). `GEMINI_API_KEY` is accepted as a fallback. Without a key the backend still runs; insight generation returns `503` with a setup hint.
+
+Endpoints:
+
+```powershell
+curl.exe http://127.0.0.1:8000/api/sessions/{session_id}/insights
+curl.exe -X POST http://127.0.0.1:8000/api/sessions/{session_id}/insights
+```
+
+An insight is generated only when the session has at least 2 stored snapshots, at least 1 person observation, and at least 5 seconds of duration; otherwise `POST` returns `422`. Deterministic data quality (`insufficient`/`low`/`medium`/`high`), the grounding prompt rules, validated output schema, persistence (`session_insights` table), and error responses are documented in [`docs/phase4-insights.md`](docs/phase4-insights.md). The dashboard's **AI classroom insights** panel lets the teacher generate/regenerate an insight for the selected session and displays quality, severity, summary, observed pattern, recommendation, and evidence.
+
 ## Pipeline
 
 ```
@@ -165,6 +187,9 @@ frame -> YOLO11n-pose (boxes + 17 keypoints) -> PoseEstimator (normalize/validat
 | `SMART_ATTEND_SMOOTHING_WINDOW_SECONDS` | `1.0` | Maximum age of observations used in voting |
 | `SMART_ATTEND_SMOOTHING_MIN_OBSERVATIONS` | `2` | Minimum recent observations required before emitting a label |
 | `SMART_ATTEND_SMOOTHING_MIN_OBSERVATION_SECONDS` | `0.40` | Observation duration required before emitting a label |
+| `SMART_ATTEND_GEMINI_API_KEY` | unset | Gemini API key for Phase 4 insights (`GEMINI_API_KEY` fallback) |
+| `SMART_ATTEND_GEMINI_MODEL` | `gemini-2.5-flash` | Gemini model used for insight generation |
+| `SMART_ATTEND_GEMINI_TIMEOUT_SECONDS` | `30` | Gemini request timeout |
 
 ## Tests
 
@@ -175,9 +200,9 @@ python -m pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-Current result: **54 tests passed** (29 Phase 1 tests plus 25 Phase 2 backend tests covering the API, WebSocket hub, SQLite persistence/constraints, analytics aggregation, graceful shutdown, CORS, and the camera preview endpoint). The Phase 2 test files also run the API end-to-end through FastAPI's TestClient using fake camera/processor fixtures; real webcam evidence is in `docs/phase2-webcam-evidence.json` and summarized in `docs/phase2-backend.md`.
+Current result: **69 tests passed** (29 Phase 1 tests, 25 Phase 2 backend tests covering the API, WebSocket hub, SQLite persistence/constraints, analytics aggregation, graceful shutdown, CORS, and the camera preview endpoint, plus 15 Phase 4 insight tests covering data-quality gating, prompt grounding, schema validation, persistence, regeneration, and provider/configuration errors). The Phase 2/4 test files run the API end-to-end through FastAPI's TestClient using fake camera/processor and fake insight generator fixtures; real webcam evidence is in `docs/phase2-webcam-evidence.json` and summarized in `docs/phase2-backend.md`. Live Gemini calls were not exercised because no API key was available in the test environment; see [`docs/phase4-insights.md`](docs/phase4-insights.md).
 
-The frontend has `npm run lint` and `npm run build`; current result is lint-clean and a successful production build. Browser E2E details are in [`docs/phase3-frontend.md`](docs/phase3-frontend.md).
+The frontend has `npm run lint` and `npm run build`; current result is lint-clean and a successful production build. Browser E2E details are in [`docs/phase3-frontend.md`](docs/phase3-frontend.md). Phase 4 insight-panel browser E2E with a live Gemini response was not run (no key available); the panel is covered by lint/build only so far.
 
 ## Measured verification results (2026-12-27, this machine)
 
@@ -233,6 +258,7 @@ These numbers are hardware-specific; they are not a claim of real-time performan
 - Models are not committed yet; this directory is not currently a git repository. `models/` is excluded from version control via `.gitignore` so weights must be fetched separately.
 - Privacy: frames are processed in memory only; track IDs are session-local and temporary; no raw video, faces, or identity data is stored. Phase 2 SQLite stores only session metadata and activity counts every 5 seconds.
 - Phase 2 scope: local single-process backend without authentication; one active session only; WebSocket updates are latest-only and detection payloads carry no frames. An active session's analytics count per-snapshot observations, not unique people over time, and must not be treated as attention/learning-quality evidence.
+- Phase 4 scope: one stored AI insight per session (regeneration replaces it), generated only on explicit request; requires a Gemini API key on the backend and network access. Output structure is validated, but semantic grounding still depends on the model and should be reviewed by the teacher. No raw video, frames, keypoints, or track IDs are sent to Gemini.
 
 ## Phase 2 readiness notes (from Phase 1)
 
