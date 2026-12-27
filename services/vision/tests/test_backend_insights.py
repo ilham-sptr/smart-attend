@@ -1,4 +1,5 @@
 import json
+import urllib.error
 
 import pytest
 from fastapi.testclient import TestClient
@@ -92,7 +93,7 @@ def make_client(tmp_path, repository, *, generator=None, config=None):
     service = make_service(repository)
     insights = InsightService(
         repository=repository,
-        config=config or InsightConfig(api_key="test-key", model="gemini-test"),
+        config=config or InsightConfig(api_key="test-key", model="hidden-test-model"),
         generator=generator,
     )
     app = create_app(service, insight_service=insights)
@@ -191,7 +192,9 @@ def test_generate_insight_grounds_prompt_and_persists_validated_output(tmp_path)
     assert body["data_quality"]["level"] == "medium"
     insight = body["insight"]
     assert insight["session_id"] == "session-1"
-    assert insight["model"] == "gemini-test"
+    assert "model" not in insight
+    assert "openrouter" not in json.dumps(body).lower()
+    assert "gemini" not in json.dumps(body).lower()
     assert insight["generated_at"].endswith("Z")
     assert insight["title"] == VALID_INSIGHT["title"]
     assert insight["summary"] == VALID_INSIGHT["summary"]
@@ -202,7 +205,7 @@ def test_generate_insight_grounds_prompt_and_persists_validated_output(tmp_path)
 
     assert stored_body == body
     row = repository.get_insight("session-1")
-    assert row["model"] == "gemini-test"
+    assert row["model"] == "hidden-test-model"
     assert row["content"]["title"] == VALID_INSIGHT["title"]
 
 
@@ -273,7 +276,11 @@ def test_missing_api_key_returns_503_without_calling_provider(tmp_path):
     assert get_response.status_code == 200
     assert get_response.json()["can_generate"] is True
     assert post_response.status_code == 503
-    assert "SMART_ATTEND_GEMINI_API_KEY" in post_response.json()["detail"]
+    detail = post_response.json()["detail"].lower()
+    assert "api key" in detail
+    assert "openrouter" not in detail
+    assert "gemini" not in detail
+    assert "model" not in detail
 
 
 def test_parses_fenced_json_response():
@@ -284,21 +291,142 @@ def test_parses_fenced_json_response():
 
 
 def test_insight_config_reads_environment(monkeypatch):
-    monkeypatch.delenv("SMART_ATTEND_GEMINI_API_KEY", raising=False)
-    monkeypatch.setenv("GEMINI_API_KEY", "fallback-key")
-    monkeypatch.setenv("SMART_ATTEND_GEMINI_MODEL", "gemini-custom")
-    monkeypatch.setenv("SMART_ATTEND_GEMINI_TIMEOUT_SECONDS", "12.5")
+    for name in (
+        "SMART_ATTEND_OPENROUTER_API_KEY",
+        "OPENROUTER_API_KEY",
+        "SMART_ATTEND_OPENROUTER_MODEL",
+        "SMART_ATTEND_OPENROUTER_TIMEOUT_SECONDS",
+        "SMART_ATTEND_OPENROUTER_BASE_URL",
+        "SMART_ATTEND_GEMINI_API_KEY",
+        "GEMINI_API_KEY",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    default_config = InsightConfig.from_env()
+    assert default_config.api_key is None
+    assert default_config.model == "openrouter/free"
+    assert default_config.base_url == "https://openrouter.ai/api/v1"
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "fallback-key")
+    monkeypatch.setenv("SMART_ATTEND_OPENROUTER_MODEL", "provider/model:free")
+    monkeypatch.setenv("SMART_ATTEND_OPENROUTER_TIMEOUT_SECONDS", "12.5")
+    monkeypatch.setenv("SMART_ATTEND_OPENROUTER_BASE_URL", "https://example.test/api/v1/")
     config = InsightConfig.from_env()
     assert config.api_key == "fallback-key"
-    assert config.model == "gemini-custom"
+    assert config.model == "provider/model:free"
     assert config.timeout_seconds == 12.5
+    assert config.base_url == "https://example.test/api/v1"
 
-    monkeypatch.setenv("SMART_ATTEND_GEMINI_API_KEY", "primary-key")
+    monkeypatch.setenv("SMART_ATTEND_OPENROUTER_API_KEY", "primary-key")
     assert InsightConfig.from_env().api_key == "primary-key"
 
-    monkeypatch.setenv("SMART_ATTEND_GEMINI_TIMEOUT_SECONDS", "0")
-    with pytest.raises(ValueError):
+    monkeypatch.setenv("SMART_ATTEND_OPENROUTER_TIMEOUT_SECONDS", "0")
+    with pytest.raises(ValueError, match="SMART_ATTEND_OPENROUTER_TIMEOUT_SECONDS"):
         InsightConfig.from_env()
+
+
+class FakeHTTPResponse:
+    def __init__(self, payload):
+        self._raw = json.dumps(payload).encode("utf-8")
+
+    def read(self):
+        return self._raw
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
+
+
+def test_openrouter_call_sends_grounded_prompt_and_hides_model(tmp_path, monkeypatch):
+    repository = make_repository(tmp_path)
+    add_session(repository, snapshots=standard_snapshots())
+    captured = {}
+
+    def fake_urlopen(request, timeout):
+        headers = {key.lower(): value for key, value in request.header_items()}
+        captured["url"] = request.full_url
+        captured["headers"] = headers
+        captured["timeout"] = timeout
+        captured["body"] = json.loads(request.data.decode("utf-8"))
+        return FakeHTTPResponse(
+            {"choices": [{"message": {"content": json.dumps(VALID_INSIGHT)}}]}
+        )
+
+    monkeypatch.setattr(
+        "app.services.insight_service.urllib.request.urlopen", fake_urlopen
+    )
+    config = InsightConfig(
+        api_key="hidden-key",
+        model="openrouter/free",
+        timeout_seconds=17.5,
+    )
+    with make_client(tmp_path, repository, config=config) as client:
+        response = client.post("/api/sessions/session-1/insights")
+        stored = client.get("/api/sessions/session-1/insights")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert "model" not in body["insight"]
+    assert "openrouter" not in json.dumps(body).lower()
+    assert "hidden-key" not in json.dumps(body)
+    assert stored.json() == body
+    assert repository.get_insight("session-1")["model"] == "openrouter/free"
+
+    assert captured["url"] == "https://openrouter.ai/api/v1/chat/completions"
+    assert captured["headers"]["authorization"] == "Bearer hidden-key"
+    assert captured["headers"]["content-type"] == "application/json"
+    assert captured["headers"]["x-openrouter-app-visibility"] == "hidden"
+    assert captured["timeout"] == 17.5
+    request_body = captured["body"]
+    assert request_body["model"] == "openrouter/free"
+    assert request_body["messages"][0]["role"] == "user"
+    prompt = request_body["messages"][0]["content"]
+    assert "DATA (JSON, aggregate metrics only)" in prompt
+    assert "Do not infer attention" in prompt
+    for forbidden in ("keypoints", "bbox", "track_id", "image/jpeg"):
+        assert forbidden not in prompt
+
+
+def test_openrouter_http_error_returns_generic_502(tmp_path, monkeypatch):
+    repository = make_repository(tmp_path)
+    add_session(repository, snapshots=standard_snapshots())
+
+    def failing_urlopen(request, timeout):
+        raise urllib.error.HTTPError(
+            request.full_url, 429, "Too Many Requests", {}, None
+        )
+
+    monkeypatch.setattr(
+        "app.services.insight_service.urllib.request.urlopen", failing_urlopen
+    )
+    config = InsightConfig(api_key="hidden-key", model="openrouter/free")
+    with make_client(tmp_path, repository, config=config) as client:
+        response = client.post("/api/sessions/session-1/insights")
+
+    assert response.status_code == 502
+    detail = response.json()["detail"].lower()
+    assert "ai insight generation failed" in detail
+    assert "openrouter" not in detail
+    assert "gemini" not in detail
+    assert "hidden-key" not in detail
+    assert repository.get_insight("session-1") is None
+
+
+def test_openrouter_invalid_payload_returns_502(tmp_path, monkeypatch):
+    repository = make_repository(tmp_path)
+    add_session(repository, snapshots=standard_snapshots())
+
+    monkeypatch.setattr(
+        "app.services.insight_service.urllib.request.urlopen",
+        lambda request, timeout: FakeHTTPResponse({"choices": []}),
+    )
+    config = InsightConfig(api_key="hidden-key", model="openrouter/free")
+    with make_client(tmp_path, repository, config=config) as client:
+        response = client.post("/api/sessions/session-1/insights")
+
+    assert response.status_code == 502
+    assert repository.get_insight("session-1") is None
 
 
 def test_quality_levels_are_deterministic(tmp_path):

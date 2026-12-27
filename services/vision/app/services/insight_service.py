@@ -1,8 +1,8 @@
-"""Grounded AI classroom insight generation using the Gemini API (Phase 4).
+"""Grounded AI classroom insight generation via an OpenRouter-compatible API (Phase 4).
 
-Deterministic analytics are computed by the analytics engine; Gemini only turns
-already-aggregated metrics into a validated, teacher-facing summary. Raw video,
-frames, and individual identity data are never sent to the provider.
+Deterministic analytics are computed by the analytics engine; the AI provider only
+turns already-aggregated metrics into a validated, teacher-facing summary. Raw
+video, frames, and individual identity data are never sent to the provider.
 """
 
 from __future__ import annotations
@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 import logging
 import os
+import urllib.error
+import urllib.request
 from dataclasses import dataclass
 from typing import Annotated, Any, Callable, Literal
 
@@ -20,8 +22,9 @@ from app.database.repository import SessionRepository
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
-DEFAULT_GEMINI_TIMEOUT_SECONDS = 30.0
+DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+DEFAULT_OPENROUTER_MODEL = "openrouter/free"
+DEFAULT_OPENROUTER_TIMEOUT_SECONDS = 60.0
 DEFAULT_MIN_SNAPSHOTS = 2
 DEFAULT_MIN_PERSON_OBSERVATIONS = 1
 DEFAULT_MIN_DURATION_SECONDS = 5.0
@@ -37,7 +40,7 @@ class SessionNotFoundError(InsightError):
 
 
 class InsightNotConfiguredError(InsightError):
-    """No Gemini API key is configured on the backend."""
+    """No AI provider API key is configured on the backend."""
 
 
 class InsufficientDataError(InsightError):
@@ -50,7 +53,7 @@ class InsufficientDataError(InsightError):
 
 
 class InsightProviderError(InsightError):
-    """Gemini failed or returned a response that did not pass validation."""
+    """The AI provider failed or returned a response that did not pass validation."""
 
 
 class DataQualityInfo(BaseModel):
@@ -79,7 +82,6 @@ class InsightContent(BaseModel):
 
 class InsightRecord(InsightContent):
     session_id: str
-    model: str
     generated_at: str
 
 
@@ -93,8 +95,9 @@ class SessionInsightResponse(BaseModel):
 @dataclass(frozen=True)
 class InsightConfig:
     api_key: str | None = None
-    model: str = DEFAULT_GEMINI_MODEL
-    timeout_seconds: float = DEFAULT_GEMINI_TIMEOUT_SECONDS
+    model: str = DEFAULT_OPENROUTER_MODEL
+    timeout_seconds: float = DEFAULT_OPENROUTER_TIMEOUT_SECONDS
+    base_url: str = DEFAULT_OPENROUTER_BASE_URL
     min_snapshots: int = DEFAULT_MIN_SNAPSHOTS
     min_person_observations: int = DEFAULT_MIN_PERSON_OBSERVATIONS
     min_duration_seconds: float = DEFAULT_MIN_DURATION_SECONDS
@@ -102,27 +105,37 @@ class InsightConfig:
     @classmethod
     def from_env(cls) -> "InsightConfig":
         api_key = (
-            os.environ.get("SMART_ATTEND_GEMINI_API_KEY")
-            or os.environ.get("GEMINI_API_KEY")
+            os.environ.get("SMART_ATTEND_OPENROUTER_API_KEY")
+            or os.environ.get("OPENROUTER_API_KEY")
             or ""
         ).strip()
         model = (
-            os.environ.get("SMART_ATTEND_GEMINI_MODEL", DEFAULT_GEMINI_MODEL).strip()
-            or DEFAULT_GEMINI_MODEL
+            os.environ.get("SMART_ATTEND_OPENROUTER_MODEL", DEFAULT_OPENROUTER_MODEL).strip()
+            or DEFAULT_OPENROUTER_MODEL
         )
+        base_url = (
+            os.environ.get("SMART_ATTEND_OPENROUTER_BASE_URL", DEFAULT_OPENROUTER_BASE_URL).strip()
+            or DEFAULT_OPENROUTER_BASE_URL
+        ).rstrip("/")
         raw_timeout = os.environ.get(
-            "SMART_ATTEND_GEMINI_TIMEOUT_SECONDS", str(DEFAULT_GEMINI_TIMEOUT_SECONDS)
+            "SMART_ATTEND_OPENROUTER_TIMEOUT_SECONDS",
+            str(DEFAULT_OPENROUTER_TIMEOUT_SECONDS),
         )
         try:
             timeout_seconds = float(raw_timeout)
         except ValueError as exc:
             raise ValueError(
-                "SMART_ATTEND_GEMINI_TIMEOUT_SECONDS must be a number, "
+                "SMART_ATTEND_OPENROUTER_TIMEOUT_SECONDS must be a number, "
                 f"got {raw_timeout!r}"
             ) from exc
         if timeout_seconds <= 0.0:
-            raise ValueError("SMART_ATTEND_GEMINI_TIMEOUT_SECONDS must be positive")
-        return cls(api_key=api_key or None, model=model, timeout_seconds=timeout_seconds)
+            raise ValueError("SMART_ATTEND_OPENROUTER_TIMEOUT_SECONDS must be positive")
+        return cls(
+            api_key=api_key or None,
+            model=model,
+            timeout_seconds=timeout_seconds,
+            base_url=base_url,
+        )
 
 
 PROMPT_INSTRUCTIONS = """You write a short classroom observation note for a teacher from deterministic aggregate metrics produced by a webcam pose-activity monitor.
@@ -159,14 +172,21 @@ def parse_insight_response(raw: str) -> InsightContent:
     try:
         payload = json.loads(text)
     except json.JSONDecodeError as exc:
-        raise InsightProviderError("Gemini returned a non-JSON response") from exc
+        preview = " ".join(text[:200].split())
+        raise InsightProviderError(
+            f"AI provider returned a non-JSON response ({exc}); preview={preview!r}"
+        ) from exc
     if not isinstance(payload, dict):
-        raise InsightProviderError("Gemini response must be a JSON object")
+        raise InsightProviderError("AI provider response must be a JSON object")
     try:
         return InsightContent.model_validate(payload)
     except ValidationError as exc:
+        details = "; ".join(
+            f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"
+            for error in exc.errors()[:5]
+        )
         raise InsightProviderError(
-            "Gemini response did not match the required insight schema"
+            f"AI provider response did not match the required insight schema: {details}"
         ) from exc
 
 
@@ -292,41 +312,99 @@ class InsightService:
             f"{json.dumps(data, ensure_ascii=True, separators=(',', ':'))}\n"
         )
 
-    def _call_gemini(self, prompt: str) -> str:
+    @staticmethod
+    def _extract_message_text(payload: dict[str, Any]) -> str:
+        error = payload.get("error")
+        if error:
+            if isinstance(error, dict):
+                detail = error.get("message") or error.get("code") or error
+                detail_text = " ".join(str(detail)[:300].split())
+            else:
+                detail_text = " ".join(str(error)[:300].split())
+            raise InsightProviderError(
+                f"AI provider returned an error response: {detail_text}"
+            )
+        choices = payload.get("choices")
+        if not isinstance(choices, list) or not choices:
+            raise InsightProviderError("AI provider returned no choices")
+        first = choices[0]
+        if not isinstance(first, dict):
+            raise InsightProviderError("AI provider returned an invalid choice")
+        message = first.get("message")
+        if not isinstance(message, dict):
+            raise InsightProviderError("AI provider returned no message")
+        content = message.get("content")
+        if isinstance(content, str):
+            text = content
+        elif isinstance(content, list):
+            parts: list[str] = []
+            for part in content:
+                if isinstance(part, dict) and isinstance(part.get("text"), str):
+                    parts.append(part["text"])
+                elif isinstance(part, str):
+                    parts.append(part)
+            text = "".join(parts)
+        else:
+            text = ""
+        if not text.strip():
+            finish_reason = first.get("finish_reason")
+            raise InsightProviderError(
+                f"AI provider returned an empty response (finish_reason={finish_reason!r})"
+            )
+        return text
+
+    def _call_openrouter(self, prompt: str) -> str:
         api_key = self._config.api_key
         if not api_key:
-            raise InsightNotConfiguredError("Gemini API key is not configured")
+            raise InsightNotConfiguredError("AI provider API key is not configured")
+        request_body = json.dumps(
+            {
+                "model": self._config.model,
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": 0.2,
+                "max_tokens": 4096,
+                "reasoning": {"effort": "minimal"},
+            }
+        ).encode("utf-8")
+        request = urllib.request.Request(
+            f"{self._config.base_url}/chat/completions",
+            data=request_body,
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+                "X-OpenRouter-App-Visibility": "hidden",
+            },
+            method="POST",
+        )
         try:
-            from google import genai
-            from google.genai import types
-        except ImportError as exc:
-            raise InsightNotConfiguredError(
-                "google-genai is not installed on the backend"
+            with urllib.request.urlopen(request, timeout=self._config.timeout_seconds) as response:
+                raw = response.read()
+        except urllib.error.HTTPError as exc:
+            detail = ""
+            try:
+                detail = " ".join(
+                    exc.read().decode("utf-8", errors="replace")[:500].split()
+                )
+            except OSError:
+                detail = ""
+            suffix = f": {detail}" if detail else ""
+            raise InsightProviderError(
+                f"AI provider returned HTTP {exc.code}{suffix}"
             ) from exc
-        client = genai.Client(
-            api_key=api_key,
-            http_options=types.HttpOptions(
-                timeout=int(self._config.timeout_seconds * 1000)
-            ),
-        )
-        response = client.models.generate_content(
-            model=self._config.model,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                temperature=0.2,
-                max_output_tokens=1024,
-            ),
-        )
-        text = getattr(response, "text", None)
-        if not text or not str(text).strip():
-            raise InsightProviderError("Gemini returned an empty response")
-        return str(text)
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise InsightProviderError("AI provider request failed") from exc
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise InsightProviderError("AI provider returned a non-JSON response") from exc
+        if not isinstance(payload, dict):
+            raise InsightProviderError("AI provider returned an invalid response")
+        return self._extract_message_text(payload)
 
     def _generate_raw(self, prompt: str) -> str:
         if self._generator is not None:
             return self._generator(prompt)
-        return self._call_gemini(prompt)
+        return self._call_openrouter(prompt)
 
     def _load(self, session_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
         session = self._repository.get_session(session_id)
@@ -339,7 +417,6 @@ class InsightService:
     def _record_to_model(self, session_id: str, row: dict[str, Any]) -> InsightRecord:
         return InsightRecord(
             session_id=session_id,
-            model=row["model"],
             generated_at=row["created_at"],
             **row["content"],
         )
@@ -363,7 +440,7 @@ class InsightService:
             raise InsufficientDataError(quality)
         if not self.configured:
             raise InsightNotConfiguredError(
-                "Gemini API key is not configured on the backend."
+                "AI provider API key is not configured on the backend."
             )
 
         prompt = self.build_prompt(analytics, quality)
@@ -372,8 +449,8 @@ class InsightService:
         except InsightProviderError:
             raise
         except Exception as exc:
-            logger.exception("Gemini insight request failed")
-            raise InsightProviderError("Gemini request failed") from exc
+            logger.exception("AI insight provider request failed")
+            raise InsightProviderError("AI provider request failed") from exc
 
         content = parse_insight_response(raw)
         generated_at = utc_now_iso()

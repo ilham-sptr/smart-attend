@@ -34,7 +34,7 @@ from .schemas import (
     StartSessionRequest,
 )
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("uvicorn.error")
 router = APIRouter(prefix="/api")
 
 
@@ -231,8 +231,8 @@ def get_session_insight(
     responses={
         404: {"description": "Session not found"},
         422: {"description": "Not enough session data to generate an insight"},
-        502: {"description": "Gemini request failed or returned an invalid response"},
-        503: {"description": "Gemini API key is not configured"},
+        502: {"description": "AI request failed or returned an invalid response"},
+        503: {"description": "AI provider API key is not configured"},
     },
 )
 def generate_session_insight(
@@ -249,12 +249,12 @@ def generate_session_insight(
         detail = str(exc)
         if "API key" in detail:
             detail = (
-                f"{detail} Set SMART_ATTEND_GEMINI_API_KEY on the backend and restart it."
+                f"{detail} Configure the backend AI insight provider key and restart it."
             )
         raise HTTPException(status_code=503, detail=detail) from exc
     except InsightProviderError as exc:
         logger.warning("Insight generation failed: %s", exc)
         raise HTTPException(
             status_code=502,
-            detail="Gemini insight generation failed. Check backend logs and try again.",
+            detail="AI insight generation failed. Check backend logs and try again.",
         ) from exc

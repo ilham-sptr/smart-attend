@@ -49,7 +49,7 @@ def create_app(
         description=(
             "Local FastAPI backend for Smart Attend Phase 4. It exposes the Phase 1 "
             "computer-vision pipeline over REST/WebSocket, stores session analytics "
-            "in SQLite, and generates grounded Gemini insights from aggregate metrics "
+            "in SQLite, and generates grounded AI insights from aggregate metrics "
             "only. Activity labels describe posture/movement only and are not "
             "attention or learning-quality indicators."
         ),
