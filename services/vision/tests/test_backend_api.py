@@ -216,15 +216,16 @@ def test_start_and_stop_session_controls_one_pipeline(tmp_path):
 def test_cors_allows_local_frontend_origin(tmp_path):
     backend = make_backend(tmp_path)
     with TestClient(backend.app) as client:
-        response = client.options(
-            "/api/health",
-            headers={
-                "Origin": "http://localhost:3000",
-                "Access-Control-Request-Method": "GET",
-            },
-        )
-    assert response.status_code == 200
-    assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
+        for origin in ("http://localhost:3000", "http://localhost:3001"):
+            response = client.options(
+                "/api/health",
+                headers={
+                    "Origin": origin,
+                    "Access-Control-Request-Method": "GET",
+                },
+            )
+            assert response.status_code == 200
+            assert response.headers["access-control-allow-origin"] == origin
 
 
 def test_preview_endpoint_serves_same_source_frame_and_clears_on_stop(tmp_path):

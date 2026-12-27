@@ -60,7 +60,11 @@ def create_app(
     if insight_service is not None:
         application.state.insight_service = insight_service
     raw_origins = os.environ.get(
-        "SMART_ATTEND_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000"
+        "SMART_ATTEND_CORS_ORIGINS",
+        (
+            "http://localhost:3000,http://127.0.0.1:3000,"
+            "http://localhost:3001,http://127.0.0.1:3001"
+        ),
     )
     origins = [origin.strip() for origin in raw_origins.split(",") if origin.strip()]
     application.add_middleware(
