@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Model weights (download separately; do not commit)
+services/vision/models/*.pt
+
+# Environment / local data
+.env
+*.db
+*.db-wal
+*.db-shm
+*.sqlite3
+services/vision/data/
