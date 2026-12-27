@@ -100,7 +100,7 @@ function InsightBody({ insight }) {
             {insight.title}
           </h3>
           <p className="mt-1 font-mono text-[11px] text-muted-foreground">
-            {insight.model} · generated {formatDateTime(insight.generated_at)}
+            Generated {formatDateTime(insight.generated_at)}
           </p>
         </div>
         <Badge
@@ -181,8 +181,8 @@ export function InsightsPanel({
             AI classroom insights
           </h2>
           <p className="mt-1 max-w-[76ch] text-xs leading-relaxed text-muted-foreground">
-            Gemini summarizes stored aggregate metrics on request. Only counts, percentages, and
-            trends are sent to the provider — never camera frames or individual identities.
+            AI summarizes stored aggregate metrics on request. Only counts, percentages, and
+            trends are sent for analysis — never camera frames or individual identities.
           </p>
         </div>
         <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border bg-background/40 text-sky-300">
@@ -297,7 +297,7 @@ export function InsightsPanel({
                   aria-busy={state.generating}
                   title={
                     canGenerate
-                      ? "Ask Gemini to summarize the stored aggregate metrics for this session"
+                      ? "Ask AI to summarize the stored aggregate metrics for this session"
                       : "More monitoring data is required before an insight can be generated"
                   }
                   className="h-8 bg-primary text-xs text-primary-foreground hover:bg-primary/80 disabled:opacity-50"
@@ -359,8 +359,8 @@ export function InsightsPanel({
                 </p>
                 <p className="mt-1 max-w-[58ch] text-xs leading-relaxed text-muted-foreground">
                   {state.generating
-                    ? "Gemini is summarizing the session's activity distribution and trend. This can take a few seconds."
-                    : "Select Generate insight to ask Gemini for a summary, observed pattern, recommendation, and evidence grounded in the stored metrics."}
+                    ? "AI is summarizing the session's activity distribution and trend. This can take a few seconds."
+                    : "Select Generate insight to ask AI for a summary, observed pattern, recommendation, and evidence grounded in the stored metrics."}
                 </p>
               </div>
             ) : (
