@@ -213,6 +213,47 @@ def test_start_and_stop_session_controls_one_pipeline(tmp_path):
     assert backend.service.get_active_session() is None
 
 
+def test_cors_allows_local_frontend_origin(tmp_path):
+    backend = make_backend(tmp_path)
+    with TestClient(backend.app) as client:
+        response = client.options(
+            "/api/health",
+            headers={
+                "Origin": "http://localhost:3000",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
+
+
+def test_preview_endpoint_serves_same_source_frame_and_clears_on_stop(tmp_path):
+    backend = make_backend(tmp_path)
+    with TestClient(backend.app) as client:
+        assert client.get("/api/sessions/current/preview").status_code == 404
+
+        started = client.post("/api/sessions/start")
+        assert started.status_code == 201
+        wait_until(lambda: backend.service.get_preview_jpeg() is not None, timeout=2.0)
+
+        preview = client.get("/api/sessions/current/preview")
+        assert preview.status_code == 200
+        assert preview.headers["content-type"] == "image/jpeg"
+        assert preview.content.startswith(b"\xff\xd8")
+        assert preview.headers["x-preview-timestamp"].endswith("Z")
+        frame = cv2.imdecode(np.frombuffer(preview.content, np.uint8), cv2.IMREAD_COLOR)
+        assert frame is not None
+        assert frame.shape == (8, 8, 3)
+        assert backend.camera.calls == 1
+
+        stopped = client.post("/api/sessions/stop")
+        assert stopped.status_code == 200
+        assert client.get("/api/sessions/current/preview").status_code == 404
+        assert backend.service.get_preview_jpeg() is None
+
+    assert backend.camera.calls == 1
+
+
 def test_multiple_start_requests_are_rejected_until_stopped(tmp_path):
     backend = make_backend(tmp_path)
     with TestClient(backend.app) as client:

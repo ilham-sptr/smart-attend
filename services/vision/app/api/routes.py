@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 
 from app.analytics.aggregator import utc_now_iso
@@ -131,6 +131,32 @@ def current_session(
     return CurrentSessionResponse(
         active=session is not None,
         session=MonitoringSession.model_validate(session) if session else None,
+    )
+
+
+@router.get(
+    "/sessions/current/preview",
+    summary="Get the latest camera frame from the active session",
+    responses={
+        200: {"content": {"image/jpeg": {}}, "description": "Latest JPEG preview frame"},
+        404: {"description": "No active session or no camera frame available yet"},
+    },
+)
+def current_preview(service: MonitoringService = Depends(get_service)) -> Response:
+    preview = service.get_preview_jpeg()
+    if preview is None:
+        raise HTTPException(
+            status_code=404,
+            detail="No camera preview available. Start a monitoring session or wait for the first frame.",
+        )
+    jpeg, timestamp = preview
+    return Response(
+        content=jpeg,
+        media_type="image/jpeg",
+        headers={
+            "Cache-Control": "no-store",
+            "X-Preview-Timestamp": timestamp,
+        },
     )
 
 

@@ -2,8 +2,9 @@
 
 Phase 2 adds a local FastAPI backend around the existing Phase 1 `FrameProcessor`:
 
-- REST API for one active monitoring session at a time (start, stop, current, history, analytics)
+- REST API for one active monitoring session at a time (start, stop, current, current preview, history, analytics)
 - WebSocket `/ws/monitoring` that streams detection updates (never raw frames or video)
+- A read-only camera preview endpoint that returns the latest in-memory frame from the active session; frames are not persisted
 - SQLite persistence (`monitoring_sessions`, `activity_snapshots`)
 - Aggregated analytics with a snapshot every 5 seconds on the pipeline timeline
 
@@ -72,6 +73,7 @@ Run with a video file instead of a webcam: `{"camera_source": "path\\to\\clip.mp
 | `SMART_ATTEND_DATABASE_PATH` | `services/vision/data/smart_attend.db` | SQLite file; relative paths resolve from `services/vision`; `:memory:` is rejected |
 | `SMART_ATTEND_SNAPSHOT_INTERVAL_SECONDS` | `5` | Snapshot aggregation interval; must be > 0 |
 | `SMART_ATTEND_CAMERA_INDEX` | `0` | Default source when start request omits `camera_source` |
+| `SMART_ATTEND_CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated allowed browser origins; methods are `GET, POST, OPTIONS`; exposes `X-Preview-Timestamp` |
 | All existing `SMART_ATTEND_*` Phase 1 variables | see root README | Model path/device/image size, detection, tracking, motion, smoothing thresholds |
 
 `.env.example` at the repository root lists the backend variables as a reference; the app reads process environment variables and does not auto-load `.env` files. Set them in your shell, for example:
@@ -93,6 +95,7 @@ Base path: `/api`. Errors use FastAPI's `{"detail": "..."}` shape. Timestamps ar
 | `POST` | `/api/sessions/start` | `201` `MonitoringSession` | Body optional `{"camera_source": int\|str\|null}`. `409` if a session is already active (detail includes active `session_id`), `503` if camera or pipeline cannot start, `422` for invalid body |
 | `POST` | `/api/sessions/stop` | `200` `MonitoringSession` | `409` if no session is active, `500` if the CV worker fails to stop in time |
 | `GET` | `/api/sessions/current` | `200` `{"active": bool, "session": MonitoringSession\|null}` | |
+| `GET` | `/api/sessions/current/preview` | `200` `image/jpeg` | Latest in-memory frame from the active session; headers `Cache-Control: no-store` and `X-Preview-Timestamp`. `404` if no active session or no frame is available yet |
 | `GET` | `/api/sessions` | `200` `{"sessions": [...]}` | Newest first (`started_at DESC, created_at DESC`); query `limit` 1–200 (default 50), `offset` ≥ 0 (default 0) |
 | `GET` | `/api/sessions/{session_id}/analytics` | `200` `SessionAnalyticsResponse` | `404` if session not found |
 
@@ -276,11 +279,11 @@ From `services/vision`:
 python -m pytest -q
 ```
 
-Latest result: **52 passed** (29 Phase 1 + 23 Phase 2), including:
+Latest result: **54 passed** (29 Phase 1 + 25 Phase 2), including:
 
 - `tests/test_backend_database.py`: file-only database, schema tables/indexes/foreign keys/pragmas, single-active constraint, cascade, ordering, stale recovery.
 - `tests/test_backend_analytics.py`: duplicate track dedupe, unknown activity handling, snapshot column contract, summary/time-series calculations, empty session zeros, latest-only WebSocket hub.
-- `tests/test_backend_api.py`: health, default app factory from env, start/stop single pipeline, repeated start `409`, unavailable camera `503`, mid-session camera failure → `error`, WebSocket payload/reconnect/cleanup, SQLite persistence + analytics endpoint, history pagination, graceful shutdown, bounded camera release.
+- `tests/test_backend_api.py`: health, default app factory from env, start/stop single pipeline, repeated start `409`, unavailable camera `503`, mid-session camera failure → `error`, WebSocket payload/reconnect/cleanup, SQLite persistence + analytics endpoint, history pagination, graceful shutdown, bounded camera release, CORS, and the current camera preview endpoint.
 - Phase 1 test files continue to pass unchanged.
 
 ### Real webcam integration evidence

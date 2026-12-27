@@ -146,6 +146,9 @@ class MonitoringService:
         self._analytics = analytics or AnalyticsEngine()
         self._lock = threading.RLock()
         self._runtime: _Runtime | None = None
+        self._preview_lock = threading.Lock()
+        self._preview_frame: Any | None = None
+        self._preview_timestamp: str | None = None
         self._repository.recover_stale_sessions(utc_now_iso())
 
     @classmethod
@@ -199,6 +202,37 @@ class MonitoringService:
             return None
         snapshots = self._repository.get_snapshots(session_id)
         return self._analytics.analyze(session, snapshots, now=utc_now_iso())
+
+    def _update_preview(self, frame: Any, timestamp: str) -> None:
+        try:
+            copied = frame.copy()
+        except Exception:
+            return
+        with self._preview_lock:
+            self._preview_frame = copied
+            self._preview_timestamp = timestamp
+
+    def _clear_preview(self) -> None:
+        with self._preview_lock:
+            self._preview_frame = None
+            self._preview_timestamp = None
+
+    def get_preview_jpeg(self) -> tuple[bytes, str] | None:
+        with self._preview_lock:
+            frame = self._preview_frame
+            timestamp = self._preview_timestamp
+        if frame is None or timestamp is None:
+            return None
+        try:
+            encoded, buffer = cv2.imencode(
+                ".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 82]
+            )
+        except Exception:
+            logger.exception("Failed to encode camera preview frame")
+            return None
+        if not encoded:
+            return None
+        return buffer.tobytes(), timestamp
 
     @staticmethod
     def _safe_release(capture: Any) -> None:
@@ -303,6 +337,7 @@ class MonitoringService:
                 )
                 runtime.thread = thread
                 self._hub.clear_latest()
+                self._clear_preview()
                 self._runtime = runtime
                 thread.start()
             except Exception as exc:
@@ -311,6 +346,7 @@ class MonitoringService:
                     writer.close()
                 self._safe_release(capture)
                 self._hub.clear_latest()
+                self._clear_preview()
                 try:
                     self._repository.end_session(
                         session_id, ended_at=utc_now_iso(), status="error"
@@ -414,6 +450,7 @@ class MonitoringService:
                     timeline = time.monotonic() - clock_start
 
                 detections = runtime.processor.process(frame, timeline)
+                self._update_preview(frame, utc_now_iso())
 
                 if timeline - last_snapshot_at >= self._snapshot_interval_seconds:
                     snapshot = self._analytics.build_snapshot(
@@ -437,6 +474,7 @@ class MonitoringService:
             self._safe_release(runtime.capture)
             runtime.writer.close()
             self._hub.clear_latest()
+            self._clear_preview()
             try:
                 self._repository.end_session(
                     runtime.session_id, ended_at=utc_now_iso(), status=status

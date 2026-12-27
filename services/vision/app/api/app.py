@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.services.monitoring_service import MonitoringService
 from app.services.websocket_hub import WebSocketHub
@@ -46,6 +48,17 @@ def create_app(service: MonitoringService | None = None) -> FastAPI:
     )
     if service is not None:
         application.state.service = service
+    raw_origins = os.environ.get(
+        "SMART_ATTEND_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000"
+    )
+    origins = [origin.strip() for origin in raw_origins.split(",") if origin.strip()]
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=origins,
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["*"],
+        expose_headers=["X-Preview-Timestamp"],
+    )
     application.include_router(api_router)
     application.include_router(websocket_router)
     return application
