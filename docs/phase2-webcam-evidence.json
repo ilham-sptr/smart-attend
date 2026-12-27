@@ -1,0 +1,125 @@
+{
+  "started_wall_utc": "2026-12-27T05:23:33.412069+00:00",
+  "source": 0,
+  "health_before": {
+    "status": "ok",
+    "service": "smart-attend-backend",
+    "database": "ok",
+    "active_session": false,
+    "active_session_id": null,
+    "timestamp": "2026-12-27T05:23:41.456Z"
+  },
+  "start_status_code": 201,
+  "started_session": {
+    "id": "b16dd887-4152-4ac7-a46f-4c1a738196f5",
+    "started_at": "2026-12-27T05:23:43.918Z",
+    "ended_at": null,
+    "status": "active",
+    "camera_source": "0",
+    "created_at": "2026-12-27T05:23:43.918Z"
+  },
+  "ws_event_count": 67,
+  "ws_first_payload": {
+    "type": "detection_update",
+    "timestamp": "2026-12-27T05:23:44.630Z",
+    "session_id": "b16dd887-4152-4ac7-a46f-4c1a738196f5",
+    "people_count": 1,
+    "detections": [
+      {
+        "track_id": 1,
+        "activity": "unknown",
+        "confidence": 0.0,
+        "bbox": [
+          11.02,
+          137.87,
+          627.26,
+          479.96
+        ]
+      }
+    ]
+  },
+  "ws_last_payload": {
+    "type": "detection_update",
+    "timestamp": "2026-12-27T05:23:54.923Z",
+    "session_id": "b16dd887-4152-4ac7-a46f-4c1a738196f5",
+    "people_count": 1,
+    "detections": [
+      {
+        "track_id": 1,
+        "activity": "unknown",
+        "confidence": 0.0,
+        "bbox": [
+          17.56,
+          152.35,
+          627.9,
+          480.0
+        ]
+      }
+    ]
+  },
+  "ws_payload_types": [
+    "detection_update"
+  ],
+  "ws_people_count_range": [
+    1,
+    1
+  ],
+  "ws_observed_activities": [
+    "unknown"
+  ],
+  "stop_status_code": 200,
+  "stop_body": {
+    "id": "b16dd887-4152-4ac7-a46f-4c1a738196f5",
+    "started_at": "2026-12-27T05:23:43.918Z",
+    "ended_at": "2026-12-27T05:23:55.366Z",
+    "status": "stopped",
+    "camera_source": "0",
+    "created_at": "2026-12-27T05:23:43.918Z"
+  },
+  "current_after_stop": {
+    "active": false,
+    "session": null
+  },
+  "session_history_count": 1,
+  "analytics_status_code": 200,
+  "analytics_summary": {
+    "snapshot_count": 2,
+    "total_person_observations": 2,
+    "average_people_count": 1.0,
+    "duration_seconds": 11.448,
+    "activity_totals": {
+      "sitting": 0,
+      "standing": 0,
+      "moving": 0,
+      "unknown": 2
+    },
+    "activity_percentages": {
+      "sitting": 0.0,
+      "standing": 0.0,
+      "moving": 0.0,
+      "unknown": 100.0
+    }
+  },
+  "analytics_series_point_count": 2,
+  "analytics_first_point": {
+    "timestamp": "2026-12-27T05:23:49.251Z",
+    "people_count": 1,
+    "sitting": 0,
+    "standing": 0,
+    "moving": 0,
+    "unknown": 1
+  },
+  "analytics_last_point": {
+    "timestamp": "2026-12-27T05:23:54.312Z",
+    "people_count": 1,
+    "sitting": 0,
+    "standing": 0,
+    "moving": 0,
+    "unknown": 1
+  },
+  "uvicorn_returncode": 3,
+  "uvicorn_log_tail": "INFO:     Started server process [20240]\nINFO:     Waiting for application startup.\nINFO:     Application startup complete.\nINFO:     Uvicorn running on http://127.0.0.1:52432 (Press CTRL+C to quit)\nINFO:     127.0.0.1:64041 - \"GET /api/health HTTP/1.1\" 200 OK\nINFO:     127.0.0.1:64041 - \"POST /api/sessions/start HTTP/1.1\" 201 Created\nINFO:     127.0.0.1:64046 - \"WebSocket /ws/monitoring\" [accepted]\nINFO:     connection open\nINFO:     connection closed\nINFO:     127.0.0.1:50349 - \"POST /api/sessions/stop HTTP/1.1\" 200 OK\nINFO:     127.0.0.1:50349 - \"GET /api/sessions/current HTTP/1.1\" 200 OK\nINFO:     127.0.0.1:50349 - \"GET /api/sessions HTTP/1.1\" 200 OK\nINFO:     127.0.0.1:50349 - \"GET /api/sessions/b16dd887-4152-4ac7-a46f-4c1a738196f5/analytics HTTP/1.1\" 200 OK\nINFO:     127.0.0.1:50349 - \"GET /api/sessions/current HTTP/1.1\" 200 OK\nINFO:     Shutting down\nINFO:     Waiting for application shutdown.\nINFO:     Application shutdown complete.\nINFO:     Finished server process [20240]\n",
+  "database_path_temp": true,
+  "raw_frames_stored": false,
+  "server_shutdown_graceful": true
+}
