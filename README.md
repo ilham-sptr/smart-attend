@@ -1,11 +1,12 @@
-# Smart Attend — Phase 1 Computer Vision PoC and Phase 2 Backend
+# Smart Attend — Phase 1/2/3 Computer Vision PoC, Backend, and Frontend
 
-This repository contains **Phase 1 and Phase 2**:
+This repository contains **Phase 1, Phase 2, and Phase 3**:
 
 - **Phase 1:** a local Python program that opens a webcam (or a video file), detects people with a pretrained YOLO Pose model, draws bounding boxes and pose skeletons, classifies posture, detects movement across frames, and smooths labels over time using OpenCV.
-- **Phase 2:** a local FastAPI backend around the same CV pipeline, with one active monitoring session, REST control/analytics endpoints, WebSocket detection updates, and SQLite session/snapshot persistence. See [`docs/phase2-backend.md`](docs/phase2-backend.md) for API, WebSocket payload, schema, analytics, and verification details.
+- **Phase 2:** a local FastAPI backend around the same CV pipeline, with one active monitoring session, REST control/analytics endpoints, WebSocket detection updates, and SQLite session/snapshot persistence.
+- **Phase 3:** a Next.js dashboard in `frontend/` that consumes the Phase 2 backend, adds a camera preview endpoint integration, CORS support, four monitoring sections, Recharts analytics, session history, and WebSocket reconnect/dedupe handling. See [`docs/phase3-frontend.md`](docs/phase3-frontend.md) for details.
 
-Frontend, authentication/multi-user, Gemini/AI insight, RTSP/CCTV, and deployment infrastructure are not implemented yet (`PRD.md`).
+Authentication/multi-user, Gemini/AI insight, RTSP/CCTV, and deployment infrastructure are not implemented yet (`PRD.md`).
 
 ## Environment audit (measured 2026-12-27)
 
@@ -51,6 +52,8 @@ services/vision/
 
 docs/phase2-backend.md             # Phase 2 API, schema, analytics, verification
 docs/phase2-webcam-evidence.json   # Actual Phase 2 webcam verification output
+docs/phase3-frontend.md           # Phase 3 Next.js dashboard, data flow, validation
+frontend/                         # Next.js dashboard (JavaScript, Tailwind, shadcn/ui, Recharts)
 ```
 
 ## Setup and run
@@ -93,7 +96,7 @@ curl.exe http://127.0.0.1:8000/api/sessions/current
 curl.exe -X POST http://127.0.0.1:8000/api/sessions/stop
 ```
 
-`POST /api/sessions/start` opens the webcam (or a video path) and starts the same Phase 1 pipeline in a worker thread; `POST /api/sessions/stop` stops it. Only one session can be active. Detection updates stream over `ws://127.0.0.1:8000/ws/monitoring`; snapshots are stored in SQLite every 5 seconds. Backend configuration uses `SMART_ATTEND_DATABASE_PATH`, `SMART_ATTEND_SNAPSHOT_INTERVAL_SECONDS`, `SMART_ATTEND_CAMERA_INDEX`, and the existing Phase 1 variables; `.env.example` lists the main values (export them in your shell; the app does not auto-load `.env`).
+`POST /api/sessions/start` opens the webcam (or a video path) and starts the same Phase 1 pipeline in a worker thread; `POST /api/sessions/stop` stops it. Only one session can be active. Detection updates stream over `ws://127.0.0.1:8000/ws/monitoring`; snapshots are stored in SQLite every 5 seconds. A read-only preview endpoint also exposes the latest in-memory frame of the active session. Backend configuration uses `SMART_ATTEND_DATABASE_PATH`, `SMART_ATTEND_SNAPSHOT_INTERVAL_SECONDS`, `SMART_ATTEND_CAMERA_INDEX`, `SMART_ATTEND_CORS_ORIGINS`, and the existing Phase 1 variables; `.env.example` lists the main values (export them in your shell; the app does not auto-load `.env`).
 
 Real-webcam evidence can be regenerated with:
 
@@ -102,6 +105,17 @@ python scripts\verify_webcam_integration.py --duration 11 --output "D:\projects\
 ```
 
 Full API, WebSocket, database, analytics, and verification notes are in [`docs/phase2-backend.md`](docs/phase2-backend.md).
+
+### Phase 3 frontend
+
+From `frontend`:
+
+```powershell
+npm install
+npm run dev
+```
+
+The dashboard runs at `http://localhost:3000` by default and uses the backend at `http://127.0.0.1:8000` by default. Set `NEXT_PUBLIC_BACKEND_URL` in `frontend/.env.example` if the backend is on another host. See [`docs/phase3-frontend.md`](docs/phase3-frontend.md).
 
 ## Pipeline
 
@@ -161,7 +175,9 @@ python -m pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-Current result: **52 tests passed** (29 Phase 1 tests plus 23 Phase 2 backend tests covering the API, WebSocket hub, SQLite persistence/constraints, analytics aggregation, and graceful shutdown). The Phase 2 test files also run the API end-to-end through FastAPI's TestClient using fake camera/processor fixtures; real webcam evidence is in `docs/phase2-webcam-evidence.json` and summarized in `docs/phase2-backend.md`.
+Current result: **54 tests passed** (29 Phase 1 tests plus 25 Phase 2 backend tests covering the API, WebSocket hub, SQLite persistence/constraints, analytics aggregation, graceful shutdown, CORS, and the camera preview endpoint). The Phase 2 test files also run the API end-to-end through FastAPI's TestClient using fake camera/processor fixtures; real webcam evidence is in `docs/phase2-webcam-evidence.json` and summarized in `docs/phase2-backend.md`.
+
+The frontend has `npm run lint` and `npm run build`; current result is lint-clean and a successful production build. Browser E2E details are in [`docs/phase3-frontend.md`](docs/phase3-frontend.md).
 
 ## Measured verification results (2026-12-27, this machine)
 
