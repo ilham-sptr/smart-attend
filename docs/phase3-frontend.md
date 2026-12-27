@@ -48,13 +48,13 @@ npm run build
 npm run start
 ```
 
-Default frontend URL is `http://localhost:3000`; default backend URL is `http://127.0.0.1:8000`.
+Default frontend URL is `http://localhost:3000`; default backend URL is `http://127.0.0.1:8000`. If port 3000 is occupied, Next.js may use 3001 (or run `npm run dev -- -p 3001`); the backend CORS default allows both 3000 and 3001 on `localhost`/`127.0.0.1`.
 
 ## Environment
 
 Backend:
 
-- `SMART_ATTEND_CORS_ORIGINS` — comma-separated allowed browser origins. Default: `http://localhost:3000,http://127.0.0.1:3000`. Methods allowed: `GET, POST, OPTIONS`; exposes `X-Preview-Timestamp`.
+- `SMART_ATTEND_CORS_ORIGINS` — comma-separated allowed browser origins. Default: `http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001`. Methods allowed: `GET, POST, OPTIONS`; exposes `X-Preview-Timestamp`.
 
 Frontend:
 
@@ -62,7 +62,7 @@ Frontend:
 
 ## Validation
 
-Backend tests: **54 passed**.
+Backend tests at Phase 3: **54 passed**. Current full suite after Phase 4: **72 passed** (see root `README.md` and `docs/phase4-insights.md`).
 
 Frontend checks:
 
@@ -81,7 +81,7 @@ The E2E used a real Phase 1 video fixture as the session source; the browser did
 
 ## Scope and limitations
 
-Out of scope: authentication/multi-user, Gemini/AI insight, school management, RTSP/CCTV/IoT, new model training, appearance re-identification, and database schema changes.
+Out of scope for Phase 3: authentication/multi-user, AI insight (implemented in Phase 4), school management, RTSP/CCTV/IoT, new model training, appearance re-identification, and database schema changes.
 
 Known limitations:
 

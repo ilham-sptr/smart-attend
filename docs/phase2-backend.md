@@ -8,7 +8,7 @@ Phase 2 adds a local FastAPI backend around the existing Phase 1 `FrameProcessor
 - SQLite persistence (`monitoring_sessions`, `activity_snapshots`)
 - Aggregated analytics with a snapshot every 5 seconds on the pipeline timeline
 
-Out of scope for Phase 2: frontend, authentication/multi-user, Gemini/AI insight, school management, RTSP/CCTV/IoT, new model training, appearance re-identification, and storing raw video/images. Labels are posture/movement observations, not measures of attention or learning quality.
+Out of scope for Phase 2: frontend, authentication/multi-user, AI insight, school management, RTSP/CCTV/IoT, new model training, appearance re-identification, and storing raw video/images. Labels are posture/movement observations, not measures of attention or learning quality.
 
 ## Architecture
 
@@ -73,7 +73,7 @@ Run with a video file instead of a webcam: `{"camera_source": "path\\to\\clip.mp
 | `SMART_ATTEND_DATABASE_PATH` | `services/vision/data/smart_attend.db` | SQLite file; relative paths resolve from `services/vision`; `:memory:` is rejected |
 | `SMART_ATTEND_SNAPSHOT_INTERVAL_SECONDS` | `5` | Snapshot aggregation interval; must be > 0 |
 | `SMART_ATTEND_CAMERA_INDEX` | `0` | Default source when start request omits `camera_source` |
-| `SMART_ATTEND_CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated allowed browser origins; methods are `GET, POST, OPTIONS`; exposes `X-Preview-Timestamp` |
+| `SMART_ATTEND_CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001` | Comma-separated allowed browser origins; methods are `GET, POST, OPTIONS`; exposes `X-Preview-Timestamp` |
 | All existing `SMART_ATTEND_*` Phase 1 variables | see root README | Model path/device/image size, detection, tracking, motion, smoothing thresholds |
 
 `.env.example` at the repository root lists the backend variables as a reference; the app reads process environment variables and does not auto-load `.env` files. Set them in your shell, for example:
@@ -279,7 +279,7 @@ From `services/vision`:
 python -m pytest -q
 ```
 
-Latest result: **54 passed** (29 Phase 1 + 25 Phase 2), including:
+Result at the end of Phase 2: **54 passed** (29 Phase 1 + 25 Phase 2). After Phase 4 the full suite is **72 passed** (adds 18 insight tests; see root `README.md` and `docs/phase4-insights.md`). Phase 2 coverage includes:
 
 - `tests/test_backend_database.py`: file-only database, schema tables/indexes/foreign keys/pragmas, single-active constraint, cascade, ordering, stale recovery.
 - `tests/test_backend_analytics.py`: duplicate track dedupe, unknown activity handling, snapshot column contract, summary/time-series calculations, empty session zeros, latest-only WebSocket hub.
