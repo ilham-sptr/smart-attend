@@ -43,6 +43,14 @@ CREATE TABLE IF NOT EXISTS activity_snapshots (
 
 CREATE INDEX IF NOT EXISTS idx_activity_snapshots_session_time
     ON activity_snapshots(session_id, timestamp, id);
+
+CREATE TABLE IF NOT EXISTS session_insights (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL UNIQUE REFERENCES monitoring_sessions(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    model TEXT NOT NULL,
+    content_json TEXT NOT NULL
+);
 """
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from typing import Any
 
@@ -166,3 +167,54 @@ class SessionRepository:
                 (session_id,),
             ).fetchall()
         return [_snapshot_dict(row) for row in rows]
+
+    def get_insight(self, session_id: str) -> dict[str, Any] | None:
+        with self._database.connection() as connection:
+            row = connection.execute(
+                """
+                SELECT session_id, created_at, model, content_json
+                FROM session_insights
+                WHERE session_id = ?
+                """,
+                (session_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        try:
+            content = json.loads(row["content_json"])
+        except (TypeError, json.JSONDecodeError):
+            return None
+        if not isinstance(content, dict):
+            return None
+        return {
+            "session_id": row["session_id"],
+            "created_at": row["created_at"],
+            "model": row["model"],
+            "content": content,
+        }
+
+    def upsert_insight(
+        self,
+        *,
+        session_id: str,
+        created_at: str,
+        model: str,
+        content: dict[str, Any],
+    ) -> dict[str, Any]:
+        serialized = json.dumps(content, ensure_ascii=True, separators=(",", ":"))
+        with self._database.connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO session_insights (session_id, created_at, model, content_json)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(session_id) DO UPDATE SET
+                    created_at = excluded.created_at,
+                    model = excluded.model,
+                    content_json = excluded.content_json
+                """,
+                (session_id, created_at, model, serialized),
+            )
+        insight = self.get_insight(session_id)
+        if insight is None:
+            raise RuntimeError("Insight upsert succeeded but row could not be read back")
+        return insight

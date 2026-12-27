@@ -8,6 +8,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 
 from app.analytics.aggregator import utc_now_iso
+from app.services.insight_service import (
+    InsightNotConfiguredError,
+    InsightProviderError,
+    InsightService,
+    InsufficientDataError,
+    SessionInsightResponse,
+    SessionNotFoundError,
+)
 from app.services.monitoring_service import (
     CameraUnavailableError,
     MonitoringError,
@@ -32,6 +40,14 @@ router = APIRouter(prefix="/api")
 
 def get_service(request: Request) -> MonitoringService:
     return request.app.state.service
+
+
+def get_insight_service(request: Request) -> InsightService:
+    service = getattr(request.app.state, "insight_service", None)
+    if service is None:
+        service = InsightService.from_env(repository=request.app.state.service.repository)
+        request.app.state.insight_service = service
+    return service
 
 
 @router.get(
@@ -190,3 +206,55 @@ def session_analytics(
     if analytics is None:
         raise HTTPException(status_code=404, detail="Monitoring session not found.")
     return SessionAnalyticsResponse.model_validate(analytics)
+
+
+@router.get(
+    "/sessions/{session_id}/insights",
+    response_model=SessionInsightResponse,
+    summary="Get the stored AI insight and data quality for a session",
+    responses={404: {"description": "Session not found"}},
+)
+def get_session_insight(
+    session_id: str,
+    insights: InsightService = Depends(get_insight_service),
+) -> SessionInsightResponse:
+    try:
+        return insights.get_insight(session_id)
+    except SessionNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post(
+    "/sessions/{session_id}/insights",
+    response_model=SessionInsightResponse,
+    summary="Generate a grounded AI insight from stored aggregate metrics",
+    responses={
+        404: {"description": "Session not found"},
+        422: {"description": "Not enough session data to generate an insight"},
+        502: {"description": "Gemini request failed or returned an invalid response"},
+        503: {"description": "Gemini API key is not configured"},
+    },
+)
+def generate_session_insight(
+    session_id: str,
+    insights: InsightService = Depends(get_insight_service),
+) -> SessionInsightResponse:
+    try:
+        return insights.generate_insight(session_id)
+    except SessionNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except InsufficientDataError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except InsightNotConfiguredError as exc:
+        detail = str(exc)
+        if "API key" in detail:
+            detail = (
+                f"{detail} Set SMART_ATTEND_GEMINI_API_KEY on the backend and restart it."
+            )
+        raise HTTPException(status_code=503, detail=detail) from exc
+    except InsightProviderError as exc:
+        logger.warning("Insight generation failed: %s", exc)
+        raise HTTPException(
+            status_code=502,
+            detail="Gemini insight generation failed. Check backend logs and try again.",
+        ) from exc

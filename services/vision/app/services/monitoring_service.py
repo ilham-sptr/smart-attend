@@ -184,6 +184,10 @@ class MonitoringService:
     def hub(self) -> WebSocketHub:
         return self._hub
 
+    @property
+    def repository(self) -> SessionRepository:
+        return self._repository
+
     def ping(self) -> bool:
         return self._repository.ping()
 
@@ -395,6 +399,8 @@ class MonitoringService:
             session = self._repository.get_session(runtime.session_id)
             if session is None:
                 raise RuntimeError("Stopped session record disappeared")
+            if session["status"] == "error":
+                raise NoActiveSession()
             if session["status"] == "active":
                 session = self._repository.end_session(
                     session["id"], ended_at=utc_now_iso(), status="stopped"
